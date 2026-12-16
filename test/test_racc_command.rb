@@ -1,7 +1,51 @@
 require File.expand_path(File.join(__dir__, 'case'))
+require 'open3'
+require 'rbconfig'
 
 module Racc
   class TestRaccCommand < TestCase
+    def test_executable_default_interpreter
+      grammar = File.join(@TEMP_DIR, 'executable.y')
+      parser = File.join(@TAB_DIR, 'executable')
+      File.write(grammar, <<~'GRAMMAR')
+        class ExecutableParser
+        rule
+          value: NUMBER
+        end
+        ---- inner
+        def next_token
+          @tokens ||= [[:NUMBER, 5], [false, nil]]
+          @tokens.shift
+        end
+        ---- footer
+        puts ExecutableParser.new.do_parse
+      GRAMMAR
+
+      interpreter = RUBY_ENGINE == 'jruby' ? '/usr/bin/env jruby' : ParserFileGenerator::RUBY_PATH
+      ['--executable', '--executable=ruby'].each do |option|
+        racc option, "-o#{parser}", grammar
+        assert_equal "#!#{interpreter}", File.open(parser, &:readline).chomp
+        next if Gem.win_platform?
+
+        bindir = RbConfig::CONFIG['bindir']
+        env = {
+          'PATH' => [bindir, ENV['PATH']].compact.join(File::PATH_SEPARATOR),
+          'RUBYLIB' => [LIB_DIR, ENV['RUBYLIB']].compact.join(File::PATH_SEPARATOR),
+        }
+        assert File.executable?(parser)
+        stdout, stderr, status = Open3.capture3(env, [parser, parser])
+        assert status.success?, stderr
+        assert_equal "5\n", stdout
+      end
+    end
+
+    def test_executable_explicit_interpreter
+      parser = File.join(@TAB_DIR, 'executable')
+      interpreter = '/usr/local/bin/custom-ruby'
+      racc "--executable=#{interpreter}", "-o#{parser}", File.join(ASSET_DIR, 'syntax.y')
+      assert_equal "#!#{interpreter}", File.open(parser, &:readline).chomp
+    end
+
     def test_syntax_y
       assert_compile 'syntax.y', '-v'
       assert_debugfile 'syntax.y', [0,0,0,0,0]

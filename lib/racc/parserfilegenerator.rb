@@ -120,7 +120,11 @@ module Racc
     RUBY_PATH = "#{c['bindir']}/#{c['ruby_install_name']}#{c['EXEEXT']}"
 
     def shebang(path)
-      line '#!' + (path == 'ruby' ? RUBY_PATH : path)
+      if path.nil? || path == 'ruby'
+        # JRuby may use a shell script as its launcher.
+        path = RUBY_ENGINE == 'jruby' ? '/usr/bin/env jruby' : RUBY_PATH
+      end
+      line '#!' + path
     end
 
     def notice
